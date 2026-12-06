@@ -144,6 +144,15 @@ struct wld_renderer_impl {
 	                     int32_t dst_x, int32_t dst_y,
 	                     pixman_region32_t *region);
 	/**
+	 * Optional. Like blend_region(), with the source faded by a global
+	 * alpha. When NULL, wld_blend_region_alpha() maps both buffers and
+	 * applies a solid pixman mask on the CPU.
+	 */
+	void (*blend_region_alpha)(struct wld_renderer *renderer,
+	                           struct buffer *src, int32_t dst_x,
+	                           int32_t dst_y, pixman_region32_t *region,
+	                           uint8_t alpha);
+	/**
 	 * Optional. Blends a source rectangle into a destination rectangle of a
 	 * different size. When NULL, wld_blend_scaled() falls back to mapping
 	 * both buffers and scaling on the CPU, which on an accelerated backend

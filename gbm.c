@@ -245,6 +245,7 @@ struct gles_renderer {
 		GLint proj, mul, add;
 		bool proj_valid;
 		int opaque; /* -1 until mul/add are first loaded */
+		GLfloat opacity;
 	} textured;
 	struct {
 		GLuint program;
@@ -269,6 +270,7 @@ struct gles_renderer {
 #define RENDERER_IMPLEMENTS_REGION
 #define RENDERER_IMPLEMENTS_SET_CLIP
 #define RENDERER_IMPLEMENTS_BLEND
+#define RENDERER_IMPLEMENTS_BLEND_ALPHA
 #define RENDERER_IMPLEMENTS_BLEND_FILL
 #define RENDERER_IMPLEMENTS_BLEND_SCALED
 #define RENDERER_IMPLEMENTS_READ_PIXELS
@@ -1848,7 +1850,7 @@ load_projection(struct gles_renderer *renderer, GLint location, bool *valid)
  */
 static bool
 setup_textured(struct gles_renderer *renderer, struct buffer *src_base,
-               bool blend)
+               bool blend, GLfloat opacity)
 {
 	struct gbm_context *context = renderer->context;
 	if (!src_base || src_base->base.impl != &wld_buffer_impl)
@@ -1867,21 +1869,27 @@ setup_textured(struct gles_renderer *renderer, struct buffer *src_base,
 	/* An XRGB source carries no meaningful alpha, so force it opaque. The
 	 * uniform applies to whatever is staged too, so that is drawn first. */
 	opaque = src_base->base.format == WLD_FORMAT_XRGB8888;
-	if (renderer->textured.opaque != opaque)
+	if (renderer->textured.opaque != opaque ||
+	    renderer->textured.opacity != opacity)
 		batch_flush(context);
 
-	/* wld buffers hold premultiplied alpha. */
+	/* wld buffers hold premultiplied alpha. An XRGB source has no usable
+	 * alpha, so its opacity is added outright; an ARGB source is scaled. */
 	batch_begin(renderer, renderer->textured.program, texture, blend);
 	load_projection(renderer, renderer->textured.proj,
 	                &renderer->textured.proj_valid);
 
-	if (renderer->textured.opaque != opaque) {
-		GLfloat mul[4] = { 1.0f, 1.0f, 1.0f, opaque ? 0.0f : 1.0f };
-		GLfloat add[4] = { 0.0f, 0.0f, 0.0f, opaque ? 1.0f : 0.0f };
+	if (renderer->textured.opaque != opaque ||
+	    renderer->textured.opacity != opacity) {
+		GLfloat mul[4] = { 1.0f, 1.0f, 1.0f,
+		                   opaque ? 0.0f : opacity };
+		GLfloat add[4] = { 0.0f, 0.0f, 0.0f,
+		                   opaque ? opacity : 0.0f };
 
 		glUniform4fv(renderer->textured.mul, 1, mul);
 		glUniform4fv(renderer->textured.add, 1, add);
 		renderer->textured.opaque = opaque;
+		renderer->textured.opacity = opacity;
 	}
 
 	return true;
@@ -1903,7 +1911,7 @@ static const GLfloat white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 static void
 composite_region(struct wld_renderer *base, struct buffer *src_base,
                  int32_t dst_x, int32_t dst_y, pixman_region32_t *region,
-                 bool blend)
+                 bool blend, GLfloat opacity)
 {
 	struct gles_renderer *renderer = gles_renderer(base);
 	GLfloat src_w = (GLfloat)src_base->base.width;
@@ -1915,7 +1923,7 @@ composite_region(struct wld_renderer *base, struct buffer *src_base,
 	boxes = pixman_region32_rectangles(region, &count);
 	if (count <= 0)
 		return;
-	if (!setup_textured(renderer, src_base, blend))
+	if (!setup_textured(renderer, src_base, blend, opacity))
 		return;
 	if (!(v = batch_reserve(renderer->context, count)))
 		return;
@@ -2080,7 +2088,7 @@ renderer_copy_rectangle(struct wld_renderer *base, struct buffer *src,
 
 	pixman_region32_init_rect(&region, src_x, src_y, width, height);
 	composite_region(base, src, (int32_t)((int64_t)dst_x - src_x),
-	                 (int32_t)((int64_t)dst_y - src_y), &region, false);
+	                 (int32_t)((int64_t)dst_y - src_y), &region, false, 1.0f);
 	pixman_region32_fini(&region);
 }
 
@@ -2088,14 +2096,23 @@ void
 renderer_copy_region(struct wld_renderer *base, struct buffer *src,
                      int32_t dst_x, int32_t dst_y, pixman_region32_t *region)
 {
-	composite_region(base, src, dst_x, dst_y, region, false);
+	composite_region(base, src, dst_x, dst_y, region, false, 1.0f);
 }
 
 void
 renderer_blend_region(struct wld_renderer *base, struct buffer *src,
                       int32_t dst_x, int32_t dst_y, pixman_region32_t *region)
 {
-	composite_region(base, src, dst_x, dst_y, region, true);
+	composite_region(base, src, dst_x, dst_y, region, true, 1.0f);
+}
+
+void
+renderer_blend_region_alpha(struct wld_renderer *base, struct buffer *src,
+                             int32_t dst_x, int32_t dst_y,
+                             pixman_region32_t *region, uint8_t alpha)
+{
+	composite_region(base, src, dst_x, dst_y, region, true,
+	                 (GLfloat)alpha / 255.0f);
 }
 
 void
@@ -2109,7 +2126,7 @@ renderer_blend_scaled(struct wld_renderer *base, struct buffer *src_base,
 
 	if (src_w <= 0.0f || src_h <= 0.0f)
 		return;
-	if (!setup_textured(renderer, src_base, true))
+	if (!setup_textured(renderer, src_base, true, 1.0f))
 		return;
 	if (!(v = batch_reserve(renderer->context, 1)))
 		return;
@@ -2612,6 +2629,7 @@ context_create_renderer(struct wld_context *base)
 	renderer->textured.add =
 	    glGetUniformLocation(renderer->textured.program, "add");
 	renderer->textured.opaque = -1;
+	renderer->textured.opacity = -1.0f;
 
 	renderer->glyph.proj =
 	    glGetUniformLocation(renderer->glyph.program, "proj");

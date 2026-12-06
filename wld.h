@@ -307,6 +307,16 @@ void wld_blend_region(struct wld_renderer *renderer,
                       pixman_region32_t *region);
 
 /**
+ * Blend a region with a global alpha, 0 (invisible) to 255 (unchanged).
+ * The source's own alpha is kept, so this fades an already translucent
+ * buffer as well as an opaque one.
+ */
+void wld_blend_region_alpha(struct wld_renderer *renderer,
+                            struct wld_buffer *buffer,
+                            int32_t dst_x, int32_t dst_y,
+                            pixman_region32_t *region, uint8_t alpha);
+
+/**
  * A destination rectangle, in pixels of the renderer's current target.
  */
 struct wld_rect {

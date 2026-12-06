@@ -341,6 +341,96 @@ unmap_src:
 
 EXPORT
 void
+wld_blend_region_alpha(struct wld_renderer *renderer,
+                        struct wld_buffer *buffer,
+                        int32_t dst_x, int32_t dst_y,
+                        pixman_region32_t *region, uint8_t alpha)
+{
+	pixman_image_t *src = NULL, *dst = NULL, *mask = NULL;
+	pixman_region32_t clip;
+	pixman_box32_t *extents;
+
+	if (!alpha)
+		return;
+	if (alpha == 0xff) {
+		wld_blend_region(renderer, buffer, dst_x, dst_y, region);
+		return;
+	}
+	if (!renderer->target || !buffer || !region ||
+	    !pixman_region32_not_empty(region))
+		return;
+
+	/* An accelerated backend can apply the alpha while it blends. */
+	if (renderer->impl->blend_region_alpha) {
+		renderer->impl->blend_region_alpha(renderer, (struct buffer *)buffer,
+		                                   dst_x, dst_y, region, alpha);
+		return;
+	}
+
+	renderer->impl->flush(renderer);
+	if (!wld_map(buffer))
+		return;
+	if (!wld_map(renderer->target))
+		goto unmap_src;
+
+	src = pixman_image_create_bits(format_wld_to_pixman(buffer->format),
+	                               buffer->width, buffer->height,
+	                               buffer->map, buffer->pitch);
+	dst = pixman_image_create_bits(format_wld_to_pixman(renderer->target->format),
+	                               renderer->target->width,
+	                               renderer->target->height,
+	                               renderer->target->map,
+	                               renderer->target->pitch);
+	if (!src || !dst)
+		goto destroy;
+
+	pixman_region32_init(&clip);
+	pixman_region32_copy(&clip, region);
+	pixman_region32_translate(&clip, dst_x, dst_y);
+	pixman_region32_intersect_rect(&clip, &clip, 0, 0,
+	                               renderer->target->width, renderer->target->height);
+	if (renderer->clip_enabled) {
+		pixman_region32_t confinement;
+		pixman_region32_init_with_extents(&confinement, &renderer->clip);
+		pixman_region32_intersect(&clip, &clip, &confinement);
+		pixman_region32_fini(&confinement);
+	}
+	extents = pixman_region32_extents(region);
+	pixman_color_t tint = { 0, 0, 0, (uint16_t)(alpha * 0x101) };
+	mask = pixman_image_create_solid_fill(&tint);
+	if (!mask)
+		goto destroy_clip;
+	pixman_image_set_clip_region32(dst, &clip);
+	pixman_image_composite32(PIXMAN_OP_OVER, src, mask, dst,
+	                         extents->x1, extents->y1, 0, 0,
+	                         extents->x1 + dst_x, extents->y1 + dst_y,
+	                         extents->x2 - extents->x1,
+	                         extents->y2 - extents->y1);
+	if (((struct buffer *)renderer->target)->base.impl->damage) {
+		((struct buffer *)renderer->target)->base.impl->damage(
+		    (struct buffer *)renderer->target, &clip);
+	}
+
+	pixman_image_unref(mask);
+	mask = NULL;
+destroy_clip:
+	pixman_region32_fini(&clip);
+
+
+destroy:
+	if (mask)
+		pixman_image_unref(mask);
+	if (src)
+		pixman_image_unref(src);
+	if (dst)
+		pixman_image_unref(dst);
+	wld_unmap(renderer->target);
+unmap_src:
+	wld_unmap(buffer);
+}
+
+EXPORT
+void
 wld_blend_scaled(struct wld_renderer *renderer, struct wld_buffer *buffer,
                  const struct wld_rect *dst, const struct wld_frect *src)
 {

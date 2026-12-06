@@ -60,6 +60,13 @@ static void renderer_blend_region(struct wld_renderer *base,
                                   int32_t dst_x, int32_t dst_y,
                                   pixman_region32_t *region);
 #endif
+#ifdef RENDERER_IMPLEMENTS_BLEND_ALPHA
+static void renderer_blend_region_alpha(struct wld_renderer *base,
+                                        struct buffer *buffer,
+                                        int32_t dst_x, int32_t dst_y,
+                                        pixman_region32_t *region,
+                                        uint8_t alpha);
+#endif
 #ifdef RENDERER_IMPLEMENTS_BLEND_SCALED
 static void renderer_blend_scaled(struct wld_renderer *base,
                                   struct buffer *buffer,
@@ -116,6 +123,11 @@ static const struct wld_renderer_impl wld_renderer_impl = {
 	.blend_region = &renderer_blend_region,
 #else
 	.blend_region = NULL,
+#endif
+#ifdef RENDERER_IMPLEMENTS_BLEND_ALPHA
+	.blend_region_alpha = &renderer_blend_region_alpha,
+#else
+	.blend_region_alpha = NULL,
 #endif
 #ifdef RENDERER_IMPLEMENTS_BLEND_SCALED
 	.blend_scaled = &renderer_blend_scaled,
