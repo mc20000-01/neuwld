@@ -46,6 +46,14 @@ static void renderer_copy_region(struct wld_renderer *base,
                                  int32_t dst_x, int32_t dst_y,
                                  pixman_region32_t *region);
 #endif
+#ifdef RENDERER_IMPLEMENTS_BLEND_FILL
+static void renderer_fill_rectangle_blended(struct wld_renderer *renderer,
+                                            uint32_t color, int32_t x, int32_t y,
+                                            uint32_t width, uint32_t height);
+static void renderer_fill_region_blended(struct wld_renderer *renderer,
+                                         uint32_t color,
+                                         pixman_region32_t *region);
+#endif
 #ifdef RENDERER_IMPLEMENTS_BLEND
 static void renderer_blend_region(struct wld_renderer *base,
                                   struct buffer *buffer,
@@ -86,6 +94,11 @@ static const struct wld_renderer_impl wld_renderer_impl = {
 	.set_clip = NULL,
 #endif
 	.fill_rectangle = &renderer_fill_rectangle,
+#ifdef RENDERER_IMPLEMENTS_BLEND_FILL
+	.fill_rectangle_blended = &renderer_fill_rectangle_blended,
+#else
+	.fill_rectangle_blended = NULL,
+#endif
 	.copy_rectangle = &renderer_copy_rectangle,
 #ifdef RENDERER_IMPLEMENTS_REGION
 	.fill_region = &renderer_fill_region,
@@ -93,6 +106,11 @@ static const struct wld_renderer_impl wld_renderer_impl = {
 #else
 	.fill_region = &default_fill_region,
 	.copy_region = &default_copy_region,
+#endif
+#ifdef RENDERER_IMPLEMENTS_BLEND_FILL
+	.fill_region_blended = &renderer_fill_region_blended,
+#else
+	.fill_region_blended = NULL,
 #endif
 #ifdef RENDERER_IMPLEMENTS_BLEND
 	.blend_region = &renderer_blend_region,

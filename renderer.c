@@ -200,6 +200,34 @@ wld_fill_region(struct wld_renderer *renderer, uint32_t color, pixman_region32_t
 
 EXPORT
 void
+wld_fill_rectangle_blended(struct wld_renderer *renderer, uint32_t color,
+                           int32_t x, int32_t y, uint32_t width,
+                           uint32_t height)
+{
+	if (clip_rectangle(renderer, &x, &y, &width, &height)) {
+		if (renderer->impl->fill_rectangle_blended)
+			renderer->impl->fill_rectangle_blended(renderer, color, x, y, width,
+			                                       height);
+		else
+			renderer->impl->fill_rectangle(renderer, color, x, y, width, height);
+	}
+}
+
+EXPORT
+void
+wld_fill_region_blended(struct wld_renderer *renderer, uint32_t color,
+                        pixman_region32_t *region)
+{
+	if (!renderer->target || !region)
+		return;
+	if (renderer->impl->fill_region_blended)
+		renderer->impl->fill_region_blended(renderer, color, region);
+	else
+		renderer->impl->fill_region(renderer, color, region);
+}
+
+EXPORT
+void
 wld_copy_rectangle(struct wld_renderer *renderer,
                    struct wld_buffer *buffer,
                    int32_t dst_x, int32_t dst_y,

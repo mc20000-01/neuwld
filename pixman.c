@@ -34,6 +34,20 @@
 		.blue = ((c >> 0) & 0xff) * 0x101,   \
 	}
 
+/* pixman composites premultiplied colours; the blended fills take straight
+ * ARGB like every other wld colour. */
+static uint32_t
+premultiply(uint32_t color)
+{
+	uint32_t alpha = (color >> 24) & 0xff;
+	if (alpha == 0xff)
+		return color;
+	uint32_t red = (((color >> 16) & 0xff) * alpha + 127) / 255;
+	uint32_t green = (((color >> 8) & 0xff) * alpha + 127) / 255;
+	uint32_t blue = ((color & 0xff) * alpha + 127) / 255;
+	return (alpha << 24) | (red << 16) | (green << 8) | blue;
+}
+
 struct pixman_renderer {
 	struct wld_renderer base;
 	pixman_image_t *target;
@@ -64,6 +78,7 @@ struct pixman_map {
 
 #include "interface/context.h"
 #define RENDERER_IMPLEMENTS_REGION
+#define RENDERER_IMPLEMENTS_BLEND_FILL
 #define RENDERER_IMPLEMENTS_BLEND_SCALED
 #define RENDERER_IMPLEMENTS_SET_CLIP
 #include "interface/buffer.h"
@@ -344,6 +359,20 @@ renderer_fill_rectangle(struct wld_renderer *base, uint32_t color,
 }
 
 void
+renderer_fill_rectangle_blended(struct wld_renderer *base, uint32_t color,
+                                int32_t x, int32_t y, uint32_t width,
+                                uint32_t height)
+{
+	struct pixman_renderer *renderer = pixman_renderer(base);
+	pixman_color_t pixman_color = PIXMAN_COLOR(premultiply(color));
+	pixman_box32_t box = { x, y, x + width, y + height };
+
+	pixman_image_fill_boxes(PIXMAN_OP_OVER, renderer->target,
+	                        &pixman_color, 1, &box);
+	add_damage_rect(renderer, x, y, width, height);
+}
+
+void
 renderer_fill_region(struct wld_renderer *base, uint32_t color,
                      pixman_region32_t *region)
 {
@@ -354,6 +383,21 @@ renderer_fill_region(struct wld_renderer *base, uint32_t color,
 
 	boxes = pixman_region32_rectangles(region, &num_boxes);
 	pixman_image_fill_boxes(PIXMAN_OP_SRC, renderer->target,
+	                        &pixman_color, num_boxes, boxes);
+	pixman_region32_union(&renderer->damage, &renderer->damage, region);
+}
+
+void
+renderer_fill_region_blended(struct wld_renderer *base, uint32_t color,
+                             pixman_region32_t *region)
+{
+	struct pixman_renderer *renderer = pixman_renderer(base);
+	pixman_color_t pixman_color = PIXMAN_COLOR(premultiply(color));
+	pixman_box32_t *boxes;
+	int num_boxes;
+
+	boxes = pixman_region32_rectangles(region, &num_boxes);
+	pixman_image_fill_boxes(PIXMAN_OP_OVER, renderer->target,
 	                        &pixman_color, num_boxes, boxes);
 	pixman_region32_union(&renderer->damage, &renderer->damage, region);
 }

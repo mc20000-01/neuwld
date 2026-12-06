@@ -269,6 +269,7 @@ struct gles_renderer {
 #define RENDERER_IMPLEMENTS_REGION
 #define RENDERER_IMPLEMENTS_SET_CLIP
 #define RENDERER_IMPLEMENTS_BLEND
+#define RENDERER_IMPLEMENTS_BLEND_FILL
 #define RENDERER_IMPLEMENTS_BLEND_SCALED
 #define RENDERER_IMPLEMENTS_READ_PIXELS
 #define RENDERER_IMPLEMENTS_WAIT_FENCE
@@ -1888,11 +1889,11 @@ setup_textured(struct gles_renderer *renderer, struct buffer *src_base,
 
 /* Solid fills sample nothing, so whatever texture is bound stays bound. */
 static void
-setup_solid(struct gles_renderer *renderer)
+setup_solid(struct gles_renderer *renderer, bool blend)
 {
 	struct gbm_context *context = renderer->context;
 
-	batch_begin(renderer, renderer->solid.program, context->gl.texture, false);
+	batch_begin(renderer, renderer->solid.program, context->gl.texture, blend);
 	load_projection(renderer, renderer->solid.proj,
 	                &renderer->solid.proj_valid);
 }
@@ -2002,16 +2003,15 @@ renderer_set_target(struct wld_renderer *base, struct buffer *buffer)
 	return true;
 }
 
-void
-renderer_fill_rectangle(struct wld_renderer *base, uint32_t color, int32_t x,
-                        int32_t y, uint32_t width, uint32_t height)
+static void
+fill_rectangle(struct gles_renderer *renderer, uint32_t color, int32_t x,
+               int32_t y, uint32_t width, uint32_t height, bool blend)
 {
-	struct gles_renderer *renderer = gles_renderer(base);
 	GLfloat rgba[4], *v;
 
 	if (!bind_target(renderer))
 		return;
-	setup_solid(renderer);
+	setup_solid(renderer, blend);
 	if (!(v = batch_reserve(renderer->context, 1)))
 		return;
 
@@ -2021,10 +2021,24 @@ renderer_fill_rectangle(struct wld_renderer *base, uint32_t color, int32_t x,
 }
 
 void
-renderer_fill_region(struct wld_renderer *base, uint32_t color,
-                     pixman_region32_t *region)
+renderer_fill_rectangle(struct wld_renderer *base, uint32_t color, int32_t x,
+                        int32_t y, uint32_t width, uint32_t height)
 {
-	struct gles_renderer *renderer = gles_renderer(base);
+	fill_rectangle(gles_renderer(base), color, x, y, width, height, false);
+}
+
+void
+renderer_fill_rectangle_blended(struct wld_renderer *base, uint32_t color,
+                                int32_t x, int32_t y, uint32_t width,
+                                uint32_t height)
+{
+	fill_rectangle(gles_renderer(base), color, x, y, width, height, true);
+}
+
+static void
+fill_region(struct gles_renderer *renderer, uint32_t color,
+            pixman_region32_t *region, bool blend)
+{
 	pixman_box32_t *boxes;
 	GLfloat rgba[4], *v;
 	int count, i;
@@ -2032,7 +2046,7 @@ renderer_fill_region(struct wld_renderer *base, uint32_t color,
 	boxes = pixman_region32_rectangles(region, &count);
 	if (count <= 0 || !bind_target(renderer))
 		return;
-	setup_solid(renderer);
+	setup_solid(renderer, blend);
 	if (!(v = batch_reserve(renderer->context, count)))
 		return;
 
@@ -2041,6 +2055,20 @@ renderer_fill_region(struct wld_renderer *base, uint32_t color,
 		v = put_quad(v, boxes[i].x1, boxes[i].y1, boxes[i].x2, boxes[i].y2,
 		             0, 0, 0, 0, rgba);
 	}
+}
+
+void
+renderer_fill_region(struct wld_renderer *base, uint32_t color,
+                     pixman_region32_t *region)
+{
+	fill_region(gles_renderer(base), color, region, false);
+}
+
+void
+renderer_fill_region_blended(struct wld_renderer *base, uint32_t color,
+                             pixman_region32_t *region)
+{
+	fill_region(gles_renderer(base), color, region, true);
 }
 
 void

@@ -118,6 +118,16 @@ struct wld_renderer_impl {
 	                       uint32_t width, uint32_t height);
 	void (*fill_region)(struct wld_renderer *renderer,
 	                    uint32_t color, pixman_region32_t *region);
+	/**
+	 * Optional. Like fill_rectangle() and fill_region(), but the colour's
+	 * alpha is applied over what is already in the target. A backend that
+	 * leaves these NULL falls back to the opaque fill.
+	 */
+	void (*fill_rectangle_blended)(struct wld_renderer *renderer,
+	                               uint32_t color, int32_t x, int32_t y,
+	                               uint32_t width, uint32_t height);
+	void (*fill_region_blended)(struct wld_renderer *renderer,
+	                            uint32_t color, pixman_region32_t *region);
 	void (*copy_rectangle)(struct wld_renderer *renderer, struct buffer *src,
 	                       int32_t dst_x, int32_t dst_y,
 	                       int32_t src_x, int32_t src_y,

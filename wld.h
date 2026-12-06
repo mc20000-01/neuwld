@@ -279,6 +279,18 @@ void wld_fill_rectangle(struct wld_renderer *renderer, uint32_t color,
 void wld_fill_region(struct wld_renderer *renderer, uint32_t color,
                      pixman_region32_t *region);
 
+/**
+ * Fill like wld_fill_rectangle() and wld_fill_region(), but composite the
+ * colour over the target using its alpha instead of replacing the pixels.
+ * An opaque colour draws the same as the plain fill. Backends without a
+ * blended fill fall back to replacing, so treat alpha as best effort there.
+ */
+void wld_fill_rectangle_blended(struct wld_renderer *renderer, uint32_t color,
+                                int32_t x, int32_t y, uint32_t width,
+                                uint32_t height);
+void wld_fill_region_blended(struct wld_renderer *renderer, uint32_t color,
+                             pixman_region32_t *region);
+
 void wld_copy_rectangle(struct wld_renderer *renderer,
                         struct wld_buffer *buffer,
                         int32_t dst_x, int32_t dst_y,
