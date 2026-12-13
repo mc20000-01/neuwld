@@ -151,7 +151,7 @@ pkg.generate(
 )
 
 if drm.found()
-  drm_dispatch_test = executable('drm_dispatch_test', 'test/drm_dispatch_test.c',
+  	drm_dispatch_test = executable('drm_dispatch_test', 'test/drm_dispatch_test.c',
     dependencies: requires + requires_private,
     c_args: ['-D_POSIX_C_SOURCE=200809L'],
     implicit_include_directories: false,
@@ -159,6 +159,15 @@ if drm.found()
   )
   test('drm_dispatch', drm_dispatch_test, timeout: 10)
 endif
+
+font_fallback_test = executable('font_fallback_test', 'test/font_fallback_test.c',
+  link_with: libwld_lib,
+  dependencies: requires + requires_private,
+  c_args: ['-D_POSIX_C_SOURCE=200809L'],
+  implicit_include_directories: false,
+  override_options: ['b_ndebug=false'],
+)
+test('font_fallback', font_fallback_test, timeout: 30)
 
 doxygen = find_program('doxygen', required: get_option('doxygen'))
 if doxygen.found()
