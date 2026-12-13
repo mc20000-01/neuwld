@@ -25,8 +25,14 @@
 
 #include <fontconfig/fcfreetype.h>
 #include <math.h>
+#include <string.h>
 
 static uint64_t next_glyph_serial;
+
+/* Default face for characters the requested family does not cover. Nerd Font
+ * icons in the supplemental planes commonly live only in this font. Callers
+ * can pick another family with wld_font_context_set_fallback(). */
+#define DEFAULT_FALLBACK_FONT "Symbols Nerd Font Mono"
 
 EXPORT
 struct wld_font_context *
@@ -45,6 +51,9 @@ wld_font_create_context()
 		goto error1;
 	}
 
+	/* A failed strdup only disables the fallback face. */
+	context->fallback = strdup(DEFAULT_FALLBACK_FONT);
+
 	return context;
 
 error1:
@@ -57,8 +66,23 @@ EXPORT
 void
 wld_font_destroy_context(struct wld_font_context *context)
 {
+	free(context->fallback);
 	FT_Done_FreeType(context->library);
 	free(context);
+}
+
+EXPORT
+void
+wld_font_context_set_fallback(struct wld_font_context *context,
+                               const char *family)
+{
+	char *fallback = NULL;
+
+	if (family && family[0] && !(fallback = strdup(family)))
+		return;
+
+	free(context->fallback);
+	context->fallback = fallback;
 }
 
 EXPORT
@@ -86,9 +110,18 @@ wld_font_open_name(struct wld_font_context *context, const char *name)
 	return font;
 }
 
+static struct wld_font *open_pattern(struct wld_font_context *context,
+                                     FcPattern *match, bool with_fallback);
+
 EXPORT
 struct wld_font *
 wld_font_open_pattern(struct wld_font_context *context, FcPattern *match)
+{
+	return open_pattern(context, match, true);
+}
+
+static struct wld_font *
+open_pattern(struct wld_font_context *context, FcPattern *match, bool with_fallback)
 {
 	char *filename;
 	struct font *font;
@@ -101,6 +134,7 @@ wld_font_open_pattern(struct wld_font_context *context, FcPattern *match)
 		goto error0;
 
 	font->context = context;
+	font->fallback = NULL;
 
 	result = FcPatternGetString(match, FC_FILE, 0, (FcChar8 **)&filename);
 
@@ -156,6 +190,37 @@ load_face:
 	font->glyphs = calloc(font->face->num_glyphs, sizeof(struct glyph *));
 	if (!font->glyphs) goto error_face;
 
+	/* Open the symbol face once, at the same size, so characters outside the
+	 * primary face's coverage can still be drawn instead of rendering
+	 * .notdef. A missing fallback is not an error. */
+	if (with_fallback && font->context->fallback) {
+		FcPattern *fallback_pattern, *fallback_match;
+		FcResult fallback_result;
+
+		fallback_pattern = FcNameParse(
+		    (const FcChar8 *)font->context->fallback);
+
+		if (fallback_pattern) {
+			FcPatternAddDouble(fallback_pattern, FC_PIXEL_SIZE, pixel_size);
+			FcPatternAddDouble(fallback_pattern, FC_ASPECT, aspect);
+			FcConfigSubstitute(NULL, fallback_pattern, FcMatchPattern);
+			FcDefaultSubstitute(fallback_pattern);
+
+			fallback_match = FcFontMatch(NULL, fallback_pattern, &fallback_result);
+			FcPatternDestroy(fallback_pattern);
+
+			if (fallback_match) {
+				struct wld_font *fallback;
+
+				fallback = open_pattern(context, fallback_match, false);
+				FcPatternDestroy(fallback_match);
+
+				if (fallback)
+					font->fallback = (void *)fallback;
+			}
+		}
+	}
+
 	return &font->base;
 
 error_face:
@@ -180,6 +245,8 @@ wld_font_close(struct wld_font *font_base)
 	}
 	free(font->glyphs);
 	FT_Done_Face(font->face);
+	if (font->fallback)
+		wld_font_close(&font->fallback->base);
 	free(font);
 }
 
@@ -222,16 +289,30 @@ font_ensure_glyph(struct font *font, FT_UInt glyph_index)
 	return false;
 }
 
+struct font *
+font_choose(struct font *font, uint32_t character)
+{
+	if (!font || !font->face)
+		return font;
+	if (FT_Get_Char_Index(font->face, character) != 0)
+		return font;
+	if (font->fallback && font->fallback->face &&
+	    FT_Get_Char_Index(font->fallback->face, character) != 0)
+		return font->fallback;
+	return font;
+}
+
 EXPORT
 bool
 wld_font_ensure_char(struct wld_font *font_base, uint32_t character)
 {
 	struct font *font = (void *)font_base;
+	struct font *chosen = font_choose(font, character);
 	FT_UInt glyph_index;
 
-	glyph_index = FT_Get_Char_Index(font->face, character);
+	glyph_index = FT_Get_Char_Index(chosen->face, character);
 
-	return font_ensure_glyph(font, glyph_index);
+	return font_ensure_glyph(chosen, glyph_index);
 }
 
 EXPORT
@@ -241,6 +322,7 @@ wld_font_text_extents_n(struct wld_font *font_base,
                         struct wld_extents *extents)
 {
 	struct font *font = (void *)font_base;
+	struct font *chosen;
 	int ret;
 	uint32_t c;
 	FT_UInt glyph_index;
@@ -250,11 +332,12 @@ wld_font_text_extents_n(struct wld_font *font_base,
 	while ((ret = FcUtf8ToUcs4((FcChar8 *)text, &c, length)) > 0 && c != '\0') {
 		length -= ret;
 		text += ret;
-		glyph_index = FT_Get_Char_Index(font->face, c);
+		chosen = font_choose(font, c);
+		glyph_index = FT_Get_Char_Index(chosen->face, c);
 
-		if (!font_ensure_glyph(font, glyph_index))
+		if (!font_ensure_glyph(chosen, glyph_index))
 			continue;
 
-		extents->advance += font->glyphs[glyph_index]->advance;
+		extents->advance += chosen->glyphs[glyph_index]->advance;
 	}
 }

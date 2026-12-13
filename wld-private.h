@@ -58,6 +58,12 @@
 
 struct wld_font_context {
 	FT_Library library;
+
+	/**
+	 * Fontconfig pattern for the face opened to cover characters the primary
+	 * face lacks. Owned by the context; NULL disables the fallback.
+	 */
+	char *fallback;
 };
 
 struct glyph {
@@ -81,6 +87,12 @@ struct font {
 	struct wld_font_context *context;
 	FT_Face face;
 	struct glyph **glyphs;
+
+	/**
+	 * Face used for characters the primary face lacks (Nerd Font icons in the
+	 * supplemental planes, for example). Optional; NULL when unavailable.
+	 */
+	struct font *fallback;
 };
 
 struct wld_context_impl {
@@ -244,6 +256,12 @@ struct buffer_socket_impl {
 };
 
 bool font_ensure_glyph(struct font *font, FT_UInt glyph_index);
+
+/**
+ * Pick the face that can render a character: the font itself when it has the
+ * glyph, otherwise its fallback, otherwise the font (which renders .notdef).
+ */
+struct font *font_choose(struct font *font, uint32_t character);
 void default_draw_text(struct wld_renderer *renderer, struct wld_context *context,
                        struct font *font,
                        uint32_t color, int32_t x, int32_t y, const char *text,

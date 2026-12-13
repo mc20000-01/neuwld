@@ -119,6 +119,17 @@ struct wld_font_context *wld_font_create_context();
 void wld_font_destroy_context(struct wld_font_context *context);
 
 /**
+ * Set the font family used for characters the opened font does not cover,
+ * such as Nerd Font icons in the supplemental planes.
+ *
+ * The fallback is opened at the primary font's pixel size and applies to
+ * fonts opened after this call. Pass NULL or an empty string to disable it.
+ * Defaults to "Symbols Nerd Font Mono".
+ */
+void wld_font_context_set_fallback(struct wld_font_context *context,
+                                   const char *family);
+
+/**
  * Open a new font from the given fontconfig match.
  */
 struct wld_font *wld_font_open_pattern(struct wld_font_context *context,

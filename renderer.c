@@ -647,14 +647,58 @@ wld_draw_text(struct wld_renderer *renderer,
               int32_t x, int32_t y, const char *text, uint32_t length,
               struct wld_extents *extents)
 {
-	struct font *font = (void *)font_base;
+	struct font *font = (void *)font_base, *run_font, *chosen;
+	const char *cursor, *run;
+	uint32_t remaining, run_length = 0;
+	int32_t advance = 0;
+
 	if (extents)
 		extents->advance = 0;
 	if (!renderer->target || !font || !text)
 		return;
+	if (length == UINT32_MAX)
+		length = strlen(text);
 
-	renderer->impl->draw_text(renderer, font, color, x, y, text, length,
-	                          extents);
+	/* Split the string into runs of one face each. Without this, characters
+	 * the primary face lacks (Nerd Font icons, for example) would render as
+	 * .notdef even when a fallback face is available. */
+	cursor = run = text;
+	remaining = length;
+	run_font = font;
+	while (remaining > 0) {
+		uint32_t c;
+		int ret;
+
+		ret = FcUtf8ToUcs4((const FcChar8 *)cursor, &c, remaining);
+		if (ret <= 0 || c == 0)
+			break;
+		chosen = font_choose(font, c);
+		if (chosen != run_font) {
+			if (run_length > 0) {
+				struct wld_extents run_extents = { 0 };
+
+				renderer->impl->draw_text(renderer, run_font, color,
+				                          x + advance, y, run, run_length,
+				                          &run_extents);
+				advance += run_extents.advance;
+			}
+			run_font = chosen;
+			run = cursor;
+			run_length = 0;
+		}
+		cursor += ret;
+		remaining -= (uint32_t)ret;
+		run_length += (uint32_t)ret;
+	}
+	if (run_length > 0) {
+		struct wld_extents run_extents = { 0 };
+
+		renderer->impl->draw_text(renderer, run_font, color, x + advance, y,
+		                          run, run_length, &run_extents);
+		advance += run_extents.advance;
+	}
+	if (extents)
+		extents->advance = advance;
 }
 
 EXPORT
